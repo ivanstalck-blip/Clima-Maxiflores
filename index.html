@@ -39,6 +39,7 @@ td,th{padding:5px 6px;text-align:left;border-bottom:1px solid #8884}
 Cada <select id="paso" onchange="graficar()"><option value="30">30 min</option><option value="15">15 min</option><option value="10">10 min</option><option value="5">5 min</option></select></p>
 <p id="noche"></p>
 <div id="lineasG"></div>
+<p>🏷️ Etiquetas: <select id="etq" onchange="graficar()"></select> <button onclick="marcas.clear();$('etq').value='';graficar()">Quitar todas</button><br><small>También puedes tocar cualquier punto para ponerle o quitarle su valor.</small></p>
 <div class="c s"><div id="graf"></div></div>
 <p><button onclick="compartir()">📲 Compartir por WhatsApp</button> <button onclick="descargar()">⬇️ Descargar</button></p>
 <div class="c"><b>Sensores automáticos</b>
@@ -218,7 +219,17 @@ const LIN=[["gente","#e8231a"],["ref","#8e44ad"],["mod","#e08600"],["b","#1f5fbf
 let ver={gente:true,ref:false,mod:true,b:true,e:true,ba:true,ea:true};
 try{ver={...ver,...JSON.parse(localStorage.getItem("ver"))}}catch(e){}
 function nombre(k){const b=$("bloque").value;return{gente:"Traer gente",ref:"5 feb 2020 (aprox.)",mod:"Estimado",b:"Bloque "+b,e:"Bloque "+b+" Ext.",ba:"Bloque "+b+" noche antes",ea:"Ext. "+b+" noche antes"}[k]}
-function nombres(){$("lineasG").innerHTML=LIN.map(([k,c])=>`<label style="display:inline-block;padding:4px 10px 4px 0"><input type="checkbox" ${ver[k]?"checked":""} onchange="ver.${k}=this.checked;try{localStorage.setItem('ver',JSON.stringify(ver))}catch(e){};graficar()"> <span style="color:${c}">●</span> ${nombre(k)}</label>`).join("")}
+const marcas=new Set();let puntos=[];
+$("graf").onclick=e=>{
+ const c=$("graf").firstElementChild.getBoundingClientRect(),x=(e.clientX-c.left)*560/c.width,y=(e.clientY-c.top)*410/c.height;
+ let m=null,d=14;
+ for(const q of puntos){const z=Math.hypot(q.x-x,q.y-y);if(z<d){d=z;m=q}}
+ if(m){marcas.has(m.id)?marcas.delete(m.id):marcas.add(m.id);graficar()}
+};
+function nombres(){
+ const v=$("etq").value;
+ $("etq").innerHTML=`<option value="">Solo los puntos que toque</option><option value="todas">Todas las líneas</option>`+LIN.slice(1).map(([k])=>`<option value="${k}">${nombre(k)}</option>`).join("");
+ $("etq").value=v;$("lineasG").innerHTML=LIN.map(([k,c])=>`<label style="display:inline-block;padding:4px 10px 4px 0"><input type="checkbox" ${ver[k]?"checked":""} onchange="ver.${k}=this.checked;try{localStorage.setItem('ver',JSON.stringify(ver))}catch(e){};graficar()"> <span style="color:${c}">●</span> ${nombre(k)}</label>`).join("")}
 let lecturas={};
 try{lecturas=JSON.parse(localStorage.getItem("lecturas"))||{}}catch(e){}
 const llave=k=>k+($("bloque").value==="50"?"":"-"+$("bloque").value);
@@ -273,6 +284,14 @@ function graficar(){
   g+=`<polyline fill="none" stroke="${x.c}" stroke-width="2" ${x.k==="ba"||x.k==="ea"?'stroke-dasharray="5 3"':""} points="${q.join(" ")}"/>`+q.map(c=>`<circle cx="${c[0]}" cy="${c[1]}" r="${p<15?1.5:3}" fill="${x.c}"/>`).join("");
  }
  LIN.filter(([k])=>ver[k]).forEach(([k,c],i)=>g+=`<rect x="${20+(i%3)*180}" y="${340+Math.floor(i/3)*20}" width="10" height="10" fill="${c}"/><text x="${35+(i%3)*180}" y="${349+Math.floor(i/3)*20}">${nombre(k)}</text>`);
+// Etiquetas de datos; en líneas completas, cada 30 min para que se lean
+ puntos=[];
+ const modo=$("etq").value;
+ series.forEach((x,j)=>T.forEach((t,i)=>{
+  const v=x.v[i];if(!Number.isFinite(v))return;
+  const q={id:clave+"|"+$("bloque").value+"|"+x.k+"|"+t,x:X(t),y:Y(v)};puntos.push(q);
+  if(marcas.has(q.id)||((modo==="todas"||modo===x.k)&&t%30===0))g+=`<text x="${q.x}" y="${q.y+(j%2?13:-6)}" text-anchor="middle" font-size="10" font-weight="bold" fill="${x.c}" stroke="#fff" stroke-width="3" paint-order="stroke">${v.toFixed(1)}</text>`;
+ }));
  g+="</svg>";
  $("graf").innerHTML=g;
  prepararImagen(g);
