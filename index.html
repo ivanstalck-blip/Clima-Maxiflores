@@ -26,6 +26,8 @@ td,th{padding:5px 6px;text-align:left;border-bottom:1px solid #8884}
  .cols>div{min-width:0}
  #graf svg{display:block;width:100%;max-width:960px;height:auto;margin:auto}
 }
+#graf svg{display:block;width:100%;height:auto}
+#graf.grande svg{width:560px}
 </style>
 </head>
 <body>
@@ -50,10 +52,11 @@ Cada <select id="paso" onchange="graficar()"><option value="30">30 min</option><
 <select id="tipo" onchange="ponerEstilo('t',this.value)"><option value="">Continua</option><option value="8 5">Rayas</option><option value="2 4">Puntos</option></select>
 <select id="grosor" onchange="ponerEstilo('g',+this.value)"><option value="1">Delgada</option><option value="2">Normal</option><option value="3.5">Gruesa</option><option value="5">Muy gruesa</option></select>
 <input id="colorL" type="color" onchange="ponerEstilo('c',this.value)">
-<button onclick="restaurar()">Restaurar</button></p>
+<button onclick="restaurar()">Restaurar</button><br>
+<input id="nom" maxlength="28" placeholder="Nombre de la línea" onchange="ponerEstilo('n',this.value.trim())" style="width:100%;box-sizing:border-box;margin-top:6px"></p>
 <p>🏷️ Etiquetas: <select id="etq" onchange="graficar()"></select> <button onclick="marcas.clear();$('etq').value='';graficar()">Quitar todas</button><br><small>También puedes tocar cualquier punto para ponerle o quitarle su valor.</small></p>
 <div class="c s"><div id="graf"></div></div>
-<p><button onclick="compartir()">📲 Compartir por WhatsApp</button> <button onclick="descargar()">⬇️ Descargar</button></p>
+<p><button onclick="compartir()">📲 Compartir por WhatsApp</button> <button onclick="descargar()">⬇️ Descargar</button> <button onclick="this.textContent=document.getElementById('graf').classList.toggle('grande')?'🔍 Ajustar':'🔍 Ampliar'">🔍 Ampliar</button></p>
 <div class="c"><b>Sensores automáticos</b>
 <p>Bloque <select id="bloque" onchange="nombres();graficar()"></select></p>
 <p><input id="enlace" type="url" placeholder="Pega aquí el enlace del recolector" style="width:100%;box-sizing:border-box"></p>
@@ -90,7 +93,7 @@ function lineas(){
 }
 const visible=[true,true,true,true];
 let ult;
-document.getElementById("casillas").innerHTML=[...P,F].map((p,i)=>`<label style="display:inline-block;padding:8px 10px 4px 0"><input type="checkbox" checked onchange="visible[${i}]=this.checked;if(ult)dibujarMapa(...ult)"> ${p.n}</label>`).join("");
+document.getElementById("casillas").innerHTML=[...P,F].map((p,i)=>`<label style="display:inline-block;padding:8px 10px 4px 0"><input type="checkbox" checked onchange="marcar(${i},this.checked)"> ${p.n}</label>`).join("");
 // Sombreado: cuadrícula de 9x9 puntos alrededor de la zona, suavizada
 const N=9,S=4.56,O=-74.91,DLat=0.6/(N-1),DLon=1.4/(N-1);
 const G=[...Array(N*N)].map((_,i)=>[S+Math.floor(i/N)*DLat,O+(i%N)*DLon]);
@@ -119,6 +122,15 @@ async function cargarSombra(){
   grid=await q.json();sombrear(variable);
  }catch(e){grid=null;sombrear(variable);document.getElementById("leyenda").textContent="No se pudo cargar el sombreado. Toca Actualizar."}
 }
+// Al desactivar y activar un punto vuelve a su sitio original
+const ORIG=P.map(p=>({...p}));
+function marcar(i,v){
+ visible[i]=v;
+ const movido=i<3&&(P[i].lat!==ORIG[i].lat||P[i].lon!==ORIG[i].lon);
+ if(movido)Object.assign(P[i],ORIG[i]);
+ if(ult)dibujarMapa(...ult);
+ if(movido)cargar();
+}
 function dibujarMapa(C,mx){
  ult=[C,mx];
  if(!window.L)return;
@@ -131,7 +143,9 @@ function dibujarMapa(C,mx){
  if(tri)tri.remove();
  tri=L.polygon(P.filter((p,i)=>visible[i]).map(p=>[p.lat,p.lon]),{color:"#d6006e",weight:2,opacity:.9,fillOpacity:.18});
  if(verLineas)tri.addTo(mapa);
- P.forEach((p,i)=>visible[i]&&L.circleMarker([p.lat,p.lon],{radius:8,color:"#142b3a",weight:2,fillColor:color(C[i].temperature_2m),fillOpacity:1}).bindTooltip(`<b>${p.n}</b><br>${C[i].temperature_2m} °C`,{permanent:true,direction:"top"}).addTo(capa));
+ P.forEach((p,i)=>visible[i]&&L.marker([p.lat,p.lon],{draggable:true,icon:L.divIcon({className:"",iconSize:[22,22],iconAnchor:[11,11],html:`<div style="width:18px;height:18px;border-radius:50%;border:2px solid #142b3a;background:${color(C[i].temperature_2m)}"></div>`})})
+ .on("drag",e=>{const q=e.target.getLatLng();if(tri)tri.setLatLngs(P.map((o,j)=>j===i?q:L.latLng(o.lat,o.lon)).filter((o,j)=>visible[j]))})
+ .on("dragend",e=>{const q=e.target.getLatLng();p.lat=+q.lat.toFixed(4);p.lon=+q.lng.toFixed(4);p.n=ORIG[i].n+" (movido)";cargar()}).bindTooltip(`<b>${p.n}</b><br>${C[i].temperature_2m} °C`,{permanent:true,direction:"top",offset:[0,-10]}).addTo(capa));
  if(visible[3])L.marker([F.lat,F.lon],{zIndexOffset:1000,icon:L.divIcon({className:"",iconSize:[36,36],iconAnchor:[18,18],html:`<div style="width:30px;height:30px;border-radius:50%;border:3px solid #d6006e;background:${color(mx.temperature_2m)};font-size:20px;line-height:30px;text-align:center">🌸</div>`})}).bindTooltip(`<b>Maxiflores</b><br>${mx.temperature_2m} °C`,{permanent:true,direction:"right",offset:[18,0]}).addTo(capa);
 }
 const lluvia=(p,mm)=>p>=70||mm>=2?"⛈️ Lluvia muy posible":p>=40?"🌦️ Puede llover":"🌂 Poca probabilidad de lluvia";
@@ -245,7 +259,7 @@ $("bloque").innerHTML=[50,64,63,58,57,56,48,47,46,28,23,19,11].map(b=>`<option>$
 const LIN=[["gente","#e8231a"],["ref","#29abe2"],["mod","#e08600"],["b","#1f5fbf"],["e","#3c8d1f"],["ba","#8e44ad"],["ea","#a9c94a"]];
 let ver={gente:true,ref:true,mod:true,b:true,e:true,ba:true,ea:true};
 try{ver={...ver,...JSON.parse(localStorage.getItem("ver")),ref:true}}catch(e){}
-function nombre(k){const b=$("bloque").value;return{gente:"Traer gente",ref:"5 feb 2020",mod:"Estimado",b:"Bloque "+b,e:"Bloque "+b+" Ext.",ba:"Bloque "+b+" noche antes",ea:"Ext. "+b+" noche antes"}[k]}
+function nombre(k){if(estilos[k]?.n)return estilos[k].n.replace(/[&<>"]/g,c=>"&#"+c.charCodeAt(0)+";");const b=$("bloque").value;return{gente:"Traer gente",ref:"5 feb 2020",mod:"Pronóstico",b:"Bloque "+b,e:"Bloque "+b+" Ext.",ba:"Bloque "+b+" noche antes",ea:"Ext. "+b+" noche antes"}[k]}
 const marcas=new Set();let puntos=[];
 $("graf").onclick=e=>{
  const c=$("graf").firstElementChild.getBoundingClientRect(),x=(e.clientX-c.left)*560/c.width,y=(e.clientY-c.top)*410/c.height;
@@ -258,7 +272,7 @@ const base=k=>({c:LIN.find(l=>l[0]===k)[1],t:k==="ba"||k==="ea"?"8 5":"",g:2});
 let estilos={};
 try{estilos=JSON.parse(localStorage.getItem("estilos"))||{}}catch(e){}
 const est=k=>({...base(k),...estilos[k]});
-function verEstilo(){const k=$("cualL").value,x=est(k);$("colorL").value=x.c;$("tipo").value=x.t;$("grosor").value=x.g;$("tipo").disabled=$("grosor").disabled=k==="gente"}
+function verEstilo(){const k=$("cualL").value,x=est(k);$("nom").value=estilos[k]?.n||"";$("colorL").value=x.c;$("tipo").value=x.t;$("grosor").value=x.g;$("tipo").disabled=$("grosor").disabled=k==="gente"}
 function aplicar(){try{localStorage.setItem("estilos",JSON.stringify(estilos))}catch(e){}nombres();graficar()}
 function ponerEstilo(p,v){const k=$("cualL").value;estilos[k]={...estilos[k],[p]:v};aplicar()}
 function restaurar(){delete estilos[$("cualL").value];aplicar()}
@@ -356,14 +370,14 @@ async function compartir(){
 async function cargarNoche(){
  const info=$("noche");
  try{
-  const q=await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${F.lat}&longitude=${F.lon}&minutely_15=temperature_2m&current=temperature_2m&past_days=3&forecast_days=1&timezone=America%2FBogota`);
+  const q=await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${F.lat}&longitude=${F.lon}&minutely_15=temperature_2m&current=temperature_2m&past_days=3&forecast_days=2&timezone=America%2FBogota`);
   if(!q.ok)throw 0;
   const d=await q.json(),ahora=d.current.time;
   let fin=ahora.slice(0,10);
   if(+ahora.slice(11,13)<6)fin=ayer(fin);
   if(+$("cual").value){const x=new Date(fin+"T12:00Z");x.setUTCDate(x.getUTCDate()+1);fin=x.toISOString().slice(0,10)}
   const a=ayer(fin);
-  modelo=[...Array(41)].map((_,i)=>{const t=(i<16?a:fin)+"T"+hhmm(i*15);return t>ahora?NaN:d.minutely_15.temperature_2m[d.minutely_15.time.indexOf(t)]??NaN});
+  modelo=[...Array(41)].map((_,i)=>{const t=(i<16?a:fin)+"T"+hhmm(i*15);return d.minutely_15.temperature_2m[d.minutely_15.time.indexOf(t)]??NaN});
   if(a!==clave){auto={};antes={}}
   clave=a;info.textContent=`Noche del ${a} al ${fin}`;
  }catch(e){info.textContent="No se pudo cargar la noche. Toca Actualizar."}
