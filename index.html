@@ -35,19 +35,21 @@ td,th{padding:5px 6px;text-align:left;border-bottom:1px solid #8884}
 <small style="display:flex;justify-content:space-between"><span>0 °C o menos</span><span>15 °C</span><span>30 °C o más</span></small>
 <div id="app"></div>
 <h2>📈 Gráfica de la noche</h2>
-<p><select id="cual" onchange="cargarNoche()"><option value="0">Noche anterior</option><option value="1">Esta noche (en curso)</option></select></p>
+<p><select id="cual" onchange="cargarNoche()"><option value="0">Noche anterior</option><option value="1">Esta noche (en curso)</option></select>
+Cada <select id="paso" onchange="graficar()"><option value="30">30 min</option><option value="15">15 min</option><option value="10">10 min</option><option value="5">5 min</option></select></p>
 <p id="noche"></p>
+<div id="lineasG"></div>
 <div class="c s"><div id="graf"></div></div>
+<p><button onclick="compartir()">📲 Compartir por WhatsApp</button> <button onclick="descargar()">⬇️ Descargar</button></p>
 <div class="c"><b>Sensores automáticos</b>
-<p>Bloque <select id="bloque" onchange="graficar()"></select></p>
+<p>Bloque <select id="bloque" onchange="nombres();graficar()"></select></p>
 <p><input id="enlace" type="url" placeholder="Pega aquí el enlace del recolector" style="width:100%;box-sizing:border-box"></p>
 <button onclick="conectar()">Conectar</button> <small id="estadoS"></small></div>
-<p><label><input type="checkbox" id="ref" onchange="graficar()"> Ver noche de referencia (5 feb 2020)</label></p>
-<div class="c"><b>Anotar lecturas del termómetro</b>
+<div class="c"><b>Anotar lecturas a mano</b>
 <p><select id="hora"></select>
-<input id="b50" type="number" step="0.1" placeholder="Bloque 50 °C" style="width:8em">
+<input id="b50" type="number" step="0.1" placeholder="Bloque °C" style="width:8em">
 <input id="ext" type="number" step="0.1" placeholder="Exterior °C" style="width:8em">
-<button onclick="guardar()">Guardar</button></p><small id="nota">Quedan guardadas solo en este dispositivo y navegador.</small></div>
+<button onclick="guardar()">Guardar</button></p><small id="nota">Quedan guardadas solo en este dispositivo.</small></div>
 <script>
 const P=[
  {n:"El Rosal",lat:4.8523,lon:-74.2648,x:60,y:150},
@@ -202,77 +204,115 @@ function pintar(todo,app){
  ${idx.map(i=>{const v=k=>prom(d.map(z=>z.hourly[k][i]??0));return`<tr><td>${d[0].hourly.time[i].slice(11)}</td><td style="border-left:10px solid ${color(v("temperature_2m"))}">${v("temperature_2m").toFixed(1)} °C</td><td>${noche(nubes(v("cloud_cover"))).split(" ")[0]} ${Math.round(v("cloud_cover"))}%</td><td>${v("precipitation_probability")>=40?"🌦️":""} ${Math.round(v("precipitation_probability"))}%</td><td>${Math.round(v("wind_speed_10m"))}</td></tr>`}).join("")}</table></div>
  <p><small>Datos de <a href="https://open-meteo.com">Open-Meteo</a>. Son estimaciones de modelos, no mediciones de una estación en el sitio.</small></p>`;
 }
-// Gráfica nocturna: 21 medias horas, de 8 p. m. a 6 a. m.
-const H=[...Array(21)].map((_,i)=>{const m=(1200+i*30)%1440;return String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0")});
+// Gráfica nocturna: minutos desde las 8 p. m. hasta las 6 a. m.
+const hhmm=t=>{const m=(1200+t)%1440;return String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0")};
 const GENTE=[5,5,5,5,5,5,5,4,4,3,3,3,3,2,2,1,1,.5,0];
 const REF=[8,7.1,7.1,5.3,5.7,6,4.9,4.4,3.4,2.6,2,1,1,.2,-1.3,-2.1,-1.4,-2.3,-2.9,-3.1,-3.6];
-let modelo=[],clave="";
-document.getElementById("hora").innerHTML=H.map((h,i)=>`<option value="${i}">${h}</option>`).join("");
+const $=id=>document.getElementById(id);
+let modelo={},clave="",auto={},antes={},imagen=null;
+const ayer=k=>{const d=new Date(k+"T12:00Z");d.setUTCDate(d.getUTCDate()-1);return d.toISOString().slice(0,10)};
+$("hora").innerHTML=[...Array(21)].map((_,i)=>`<option value="${i}">${hhmm(i*30)}</option>`).join("");
+$("bloque").innerHTML=[50,64,63,58,57,56,48,47,46,28,23,19,11].map(b=>`<option>${b}</option>`).join("");
+// Líneas que se pueden poner o quitar
+const LIN=[["gente","#e8231a"],["ref","#8e44ad"],["mod","#e08600"],["b","#1f5fbf"],["e","#3c8d1f"],["ba","#59b7e8"],["ea","#a9c94a"]];
+let ver={gente:true,ref:false,mod:true,b:true,e:true,ba:true,ea:true};
+try{ver={...ver,...JSON.parse(localStorage.getItem("ver"))}}catch(e){}
+function nombre(k){const b=$("bloque").value;return{gente:"Traer gente",ref:"5 feb 2020 (aprox.)",mod:"Estimado",b:"Bloque "+b,e:"Bloque "+b+" Ext.",ba:"Bloque "+b+" noche antes",ea:"Ext. "+b+" noche antes"}[k]}
+function nombres(){$("lineasG").innerHTML=LIN.map(([k,c])=>`<label style="display:inline-block;padding:4px 10px 4px 0"><input type="checkbox" ${ver[k]?"checked":""} onchange="ver.${k}=this.checked;try{localStorage.setItem('ver',JSON.stringify(ver))}catch(e){};graficar()"> <span style="color:${c}">●</span> ${nombre(k)}</label>`).join("")}
 let lecturas={};
 try{lecturas=JSON.parse(localStorage.getItem("lecturas"))||{}}catch(e){}
+const llave=k=>k+($("bloque").value==="50"?"":"-"+$("bloque").value);
 function guardar(){
  if(!clave)return;
- const i=+document.getElementById("hora").value,k2=clave+(sel.value==="50"?"":"-"+sel.value),n=lecturas[k2]||(lecturas[k2]={b50:[],ext:[]});
- for(const k of["b50","ext"]){const c=document.getElementById(k);if(c.value!=="")n[k][i]=+c.value;c.value=""}
- try{localStorage.setItem("lecturas",JSON.stringify(lecturas))}catch(e){document.getElementById("nota").textContent="Este navegador no permite guardar: se borran al cerrar."}
- document.getElementById("hora").value=Math.min(20,i+1);
- graficar();
+ const i=+$("hora").value,n=lecturas[llave(clave)]||(lecturas[llave(clave)]={b50:[],ext:[]});
+ for(const k of["b50","ext"]){const c=$(k);if(c.value!=="")n[k][i]=+c.value;c.value=""}
+ try{localStorage.setItem("lecturas",JSON.stringify(lecturas))}catch(e){$("nota").textContent="Este navegador no permite guardar."}
+ $("hora").value=Math.min(20,i+1);graficar();
 }
-let auto={};
-const sel=document.getElementById("bloque"),enlace=document.getElementById("enlace");
-sel.innerHTML=[64,63,58,57,56,50,48,47,46,28,23,19,11].map(b=>`<option${b===50?" selected":""}>${b}</option>`).join("");
-try{enlace.value=localStorage.getItem("enlace")||""}catch(e){}
-function conectar(){
- try{localStorage.setItem("enlace",enlace.value.trim())}catch(e){}
- cargarSensores();
-}
+try{$("enlace").value=localStorage.getItem("enlace")||""}catch(e){}
+function conectar(){try{localStorage.setItem("enlace",$("enlace").value.trim())}catch(e){}cargarSensores()}
 async function cargarSensores(){
- const u=enlace.value.trim(),est=document.getElementById("estadoS");
- auto={};
- if(u&&clave)try{
-  const q=await fetch(u+"?noche="+clave);if(!q.ok)throw 0;
-  auto=await q.json();
-  est.textContent=Object.keys(auto).length?"Conectado":"Conectado, sin lecturas para esta noche";
- }catch(e){est.textContent="No se pudo conectar. Revisa el enlace."}
- graficar();
+ const u=$("enlace").value.trim(),k=clave;
+ let hoy={},prev={},msg="";
+ if(u&&k)try{
+  const pedir=async n=>{const q=await fetch(u+"?noche="+n);if(!q.ok)throw 0;return q.json()};
+  [hoy,prev]=await Promise.all([pedir(k),pedir(ayer(k))]);
+  msg=Object.keys(hoy).length?"Conectado":"Conectado, sin lecturas para esta noche";
+ }catch(e){msg="No se pudo conectar. Revisa el enlace."}
+ if(k!==clave)return;
+ auto=hoy;antes=prev;$("estadoS").textContent=msg;graficar();
 }
-const unir=(manual,a)=>H.map((_,i)=>Number.isFinite(a?.[i])?a[i]:manual[i]);
+// Junta lo automático con lo anotado a mano: {minuto: temperatura}
+function datos(a,k,campo,sufijo){
+ const o={};
+ (lecturas[llave(k)]?.[campo]||[]).forEach((v,i)=>{if(Number.isFinite(v))o[i*30]=v});
+ return Object.assign(o,a["BLOQUE "+$("bloque").value+sufijo]||{});
+}
+// Para curvas suaves (modelo y referencias): interpola entre puntos conocidos
+function entre(arr,cada,t){const i=Math.floor(t/cada),a=arr[i],b=t%cada?arr[i+1]:a;return Number.isFinite(a)&&Number.isFinite(b)?a+(b-a)*(t%cada)/cada:NaN}
+// Para sensores: la lectura más cercana a cada hora
+function cerca(o,t,p){let m=NaN,d=p/2+.1;for(const k in o){const x=Math.abs(k-t);if(x<d&&Number.isFinite(o[k])){d=x;m=o[k]}}return m}
 function graficar(){
- const b=sel.value,m=lecturas[clave+(b==="50"?"":"-"+b)]||{b50:[],ext:[]};
- const n={b50:unir(m.b50,auto["BLOQUE "+b]),ext:unir(m.ext,auto["BLOQUE "+b+" EXTERNO"])};
- const series=[["Estimado (modelo)","#e08600",modelo],["Bloque "+b,"#3f6fbf",n.b50],["Bloque "+b+" Ext.","#5a9e32",n.ext]];
- if(document.getElementById("ref").checked)series.push(["5 feb 2020 (aprox.)","#19a7d8",REF]);
- const todo=[...GENTE,...series.flatMap(x=>x[2])].filter(Number.isFinite);
- const lo=Math.floor(Math.min(0,...todo)/2)*2,hi=Math.ceil(Math.max(6,...todo)/2)*2;
- const X=i=>34+i*25,Y=v=>10+(hi-v)*230/(hi-lo);
- let g=`<svg width="550" height="290" viewBox="0 0 550 290" font-size="11" fill="currentColor">`;
- for(let v=lo;v<=hi;v+=2)g+=`<line x1="34" x2="534" y1="${Y(v)}" y2="${Y(v)}" stroke="#8886"/><text x="28" y="${Y(v)+4}" text-anchor="end">${v}</text>`;
- g+=`<polygon fill="#e8231a" opacity=".75" points="${X(0)},${Y(0)} ${GENTE.map((v,i)=>X(i)+","+Y(v))} ${X(18)},${Y(0)}"/>`;
- H.forEach((h,i)=>g+=`<text transform="translate(${X(i)+4},280) rotate(-90)">${h}</text>`);
- for(const[,c,d]of series){
-  const p=H.map((_,i)=>Number.isFinite(d[i])?[X(i),Y(d[i])]:null).filter(Boolean);
-  g+=`<polyline fill="none" stroke="${c}" stroke-width="2" points="${p.join(" ")}"/>`+p.map(q=>`<circle cx="${q[0]}" cy="${q[1]}" r="3" fill="${c}"/>`).join("");
+ const p=+$("paso").value,T=[...Array(600/p+1)].map((_,i)=>i*p);
+ const F_={ref:t=>entre(REF,30,t),mod:t=>entre(modelo,15,t)};
+ if(clave){
+  const d={b:datos(auto,clave,"b50",""),e:datos(auto,clave,"ext"," EXTERNO"),ba:datos(antes,ayer(clave),"b50",""),ea:datos(antes,ayer(clave),"ext"," EXTERNO")};
+  for(const k in d)F_[k]=t=>cerca(d[k],t,p);
  }
- document.getElementById("graf").innerHTML=g+"</svg>"+`<p><small><span style="color:#e8231a">■</span> Traer gente &nbsp; ${series.map(x=>`<span style="color:${x[1]}">●</span> ${x[0]}`).join(" &nbsp; ")}</small></p>`;
+ const series=LIN.filter(([k])=>k!=="gente"&&ver[k]&&F_[k]).map(([k,c])=>({k,c,v:T.map(F_[k])}));
+ const gente=T.filter(t=>t<=540).map(t=>[t,entre(GENTE,30,t)]);
+ const todo=series.flatMap(x=>x.v).filter(Number.isFinite);
+ const lo=Math.floor(Math.min(0,...todo)/2)*2,hi=Math.ceil(Math.max(6,...todo)/2)*2;
+ const X=t=>36+t*.84,Y=v=>40+(hi-v)*230/(hi-lo);
+ let g=`<svg xmlns="http://www.w3.org/2000/svg" width="560" height="410" viewBox="0 0 560 410" font-family="sans-serif" font-size="11" fill="#142b3a"><rect width="560" height="410" fill="#fff"/><text x="12" y="20" font-size="14" font-weight="bold">Maxiflores, noche del ${clave||"-"} (cada ${p} min)</text>`;
+ for(let v=lo;v<=hi;v+=2)g+=`<line x1="36" x2="540" y1="${Y(v)}" y2="${Y(v)}" stroke="#ddd"/><text x="30" y="${Y(v)+4}" text-anchor="end">${v}</text>`;
+ if(ver.gente)g+=`<polygon fill="#e8231a" opacity=".6" points="${X(0)},${Y(0)} ${gente.map(([t,v])=>X(t)+","+Y(v))} ${X(540)},${Y(0)}"/>`;
+ for(let t=0;t<=600;t+=30)g+=`<text transform="translate(${X(t)+4},${310}) rotate(-90)">${hhmm(t)}</text>`;
+ for(const x of series){
+  const q=T.map((t,i)=>Number.isFinite(x.v[i])?[X(t),Y(x.v[i])]:null).filter(Boolean);
+  g+=`<polyline fill="none" stroke="${x.c}" stroke-width="2" ${x.k==="ba"||x.k==="ea"?'stroke-dasharray="5 3"':""} points="${q.join(" ")}"/>`+q.map(c=>`<circle cx="${c[0]}" cy="${c[1]}" r="${p<15?1.5:3}" fill="${x.c}"/>`).join("");
+ }
+ LIN.filter(([k])=>ver[k]).forEach(([k,c],i)=>g+=`<rect x="${20+(i%3)*180}" y="${340+Math.floor(i/3)*20}" width="10" height="10" fill="${c}"/><text x="${35+(i%3)*180}" y="${349+Math.floor(i/3)*20}">${nombre(k)}</text>`);
+ g+="</svg>";
+ $("graf").innerHTML=g;
+ prepararImagen(g);
+}
+// Convierte la gráfica en una imagen PNG
+function prepararImagen(svg){
+ imagen=null;
+ const im=new Image();
+ im.onload=()=>{const c=document.createElement("canvas");c.width=1120;c.height=820;c.getContext("2d").drawImage(im,0,0,1120,820);c.toBlob(b=>{if(b)imagen=new File([b],"maxiflores-"+(clave||"noche")+".png",{type:"image/png"})})};
+ im.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(svg);
+}
+function descargar(){
+ if(!imagen)return;
+ const a=document.createElement("a");a.href=URL.createObjectURL(imagen);a.download=imagen.name;a.click();
+ setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+}
+async function compartir(){
+ if(!imagen)return;
+ if(navigator.canShare?.({files:[imagen]})){
+  try{await navigator.share({files:[imagen],title:"Temperaturas Maxiflores"})}catch(e){}
+ }else{descargar();alert("Este navegador no comparte imágenes directamente. Se descargó: adjúntala en WhatsApp.")}
 }
 async function cargarNoche(){
- const info=document.getElementById("noche");
+ const info=$("noche");
  try{
   const q=await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${F.lat}&longitude=${F.lon}&minutely_15=temperature_2m&current=temperature_2m&past_days=3&forecast_days=1&timezone=America%2FBogota`);
   if(!q.ok)throw 0;
   const d=await q.json(),ahora=d.current.time;
-  // Última noche completa
-  const fin=new Date(ahora.slice(0,10)+"T12:00Z");
-  if(+ahora.slice(11,13)<6)fin.setUTCDate(fin.getUTCDate()-1);
-  const ini=new Date(fin);ini.setUTCDate(ini.getUTCDate()-1);
-  const esta=+document.getElementById("cual").value;
-  if(esta){ini.setUTCDate(ini.getUTCDate()+1);fin.setUTCDate(fin.getUTCDate()+1)}
-  const a=ini.toISOString().slice(0,10),b=fin.toISOString().slice(0,10);
-  modelo=H.map((h,i)=>{const t=(i<8?a:b)+"T"+h;return t>ahora?NaN:d.minutely_15.temperature_2m[d.minutely_15.time.indexOf(t)]??NaN});
-  clave=a;info.textContent=`Maxiflores, noche del ${a} al ${b}`;
+  let fin=ahora.slice(0,10);
+  if(+ahora.slice(11,13)<6)fin=ayer(fin);
+  if(+$("cual").value){const x=new Date(fin+"T12:00Z");x.setUTCDate(x.getUTCDate()+1);fin=x.toISOString().slice(0,10)}
+  const a=ayer(fin);
+  modelo=[...Array(41)].map((_,i)=>{const t=(i<16?a:fin)+"T"+hhmm(i*15);return t>ahora?NaN:d.minutely_15.temperature_2m[d.minutely_15.time.indexOf(t)]??NaN});
+  if(a!==clave){auto={};antes={}}
+  clave=a;info.textContent=`Noche del ${a} al ${fin}`;
  }catch(e){info.textContent="No se pudo cargar la noche. Toca Actualizar."}
- cargarSensores();
+ graficar();cargarSensores();
 }
+nombres();
+setInterval(cargarSensores,300000);
 graficar();
 cargar();
 // Actualiza en cada hora en punto y media hora (con la página abierta)
