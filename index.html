@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Pronóstico Clima Maxiflores</title>
+<title>Pronóstico Clima Maxiflores S.A.S.</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <style>
@@ -19,11 +19,18 @@ button{background:var(--ac);color:var(--bg);border:0;border-radius:8px;padding:1
 
 .s{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.85rem;white-space:nowrap}
 td,th{padding:5px 6px;text-align:left;border-bottom:1px solid #8884}
+.helada{margin:10px 0;padding:12px;border-radius:10px;background:#0b4f8a;color:#fff;font-size:1.35rem;font-weight:800;text-align:center;letter-spacing:.04em}
+@media(min-width:900px){
+ body{max-width:1200px;padding:24px}
+ .cols{display:grid;grid-template-columns:1fr 1fr;gap:24px;align-items:start}
+ .cols>div{min-width:0}
+ #graf svg{display:block;width:100%;max-width:960px;height:auto;margin:auto}
+}
 </style>
 </head>
 <body>
-<h1>Pronóstico Clima Maxiflores</h1>
-<p>Control de heladas</p>
+<h1>Pronóstico Clima Maxiflores S.A.S.</h1>
+<div class="helada">❄️ CONTROL DE HELADAS ❄️</div>
 <p><small id="estado">Cargando…</small></p>
 <button onclick="cargar()">Actualizar</button>
 <button id="bl" onclick="lineas()">Quitar líneas</button>
@@ -85,7 +92,7 @@ const visible=[true,true,true,true];
 let ult;
 document.getElementById("casillas").innerHTML=[...P,F].map((p,i)=>`<label style="display:inline-block;padding:8px 10px 4px 0"><input type="checkbox" checked onchange="visible[${i}]=this.checked;if(ult)dibujarMapa(...ult)"> ${p.n}</label>`).join("");
 // Sombreado: cuadrícula de 9x9 puntos alrededor de la zona, suavizada
-const N=9,S=4.56,O=-74.51,DLat=0.6/(N-1),DLon=0.6/(N-1);
+const N=9,S=4.56,O=-74.91,DLat=0.6/(N-1),DLon=1.4/(N-1);
 const G=[...Array(N*N)].map((_,i)=>[S+Math.floor(i/N)*DLat,O+(i%N)*DLon]);
 let grid,sombra,variable="temperature_2m";
 const tinte={
@@ -103,7 +110,7 @@ function sombrear(k){
  grid.forEach((z,i)=>{x.fillStyle=tinte[k][0](z.current[k]);x.fillRect(i%N,N-1-Math.floor(i/N),1,1)});
  const b=document.createElement("canvas");b.width=b.height=280;
  b.getContext("2d").drawImage(a,0,0,280,280);
- sombra=L.imageOverlay(b.toDataURL(),[[S-DLat/2,O-DLon/2],[S+0.6+DLat/2,O+0.6+DLon/2]],{opacity:.3}).addTo(mapa);
+ sombra=L.imageOverlay(b.toDataURL(),[[S-DLat/2,O-DLon/2],[S+0.6+DLat/2,O+1.4+DLon/2]],{opacity:.3}).addTo(mapa);
 }
 async function cargarSombra(){
  try{
@@ -146,6 +153,16 @@ function riesgo(h,idx){
  return{k,txt:["🟢 Riesgo bajo de helada","🟡 Riesgo medio de helada","🔴 Riesgo ALTO de helada"][k],
  det:`Mínima ${t.toFixed(1)} °C, punto de rocío ${r.toFixed(1)} °C, nubes ${Math.round(n)}%, viento ${Math.round(v)} km/h`};
 }
+// En pantallas anchas: "ahora" a la izquierda y "madrugada" a la derecha
+const ancha=matchMedia("(min-width:900px)");
+function acomodar(){
+ if(!ancha.matches)return;
+ const app=document.getElementById("app"),partes=[...app.children],c=document.createElement("div");
+ c.className="cols";c.innerHTML="<div></div><div></div>";
+ for(const p of partes)c.children[p.dataset.l==="izq"?0:1].append(p);
+ app.replaceChildren(c);
+}
+ancha.addEventListener("change",()=>cargar());
 async function cargar(){
  cargarNoche();
  const est=document.getElementById("estado"),app=document.getElementById("app");
@@ -186,11 +203,14 @@ function pintar(todo,app){
  dibujarMapa(C,MX.current);
  cargarSombra();
  const rh=riesgo(MX.hourly,idx);
- app.innerHTML=`
+ app.innerHTML=`<div data-l="der">
  <div class="c" style="border:3px solid ${["#3a9d4b","#e0a800","#d32f2f"][rh.k]}"><p style="font-size:1.25rem"><b>${rh.txt}</b></p><p>🌸 Maxiflores, próxima madrugada</p><small>${rh.det}</small></div>
+ </div><div data-l="izq">
  <h2>🌸 ${F.n}</h2>
  <div class="c" ${borde(MX.current.temperature_2m)}><p><b>Ahora: ${MX.current.temperature_2m} °C</b></p><p>${cielo(MX.current)}</p><p>${viento(MX.current.wind_speed_10m,MX.current.wind_direction_10m)}</p></div>
+ </div><div data-l="der">
  <div class="c" ${borde(mxMin)}><p><b>Mínima en la madrugada: ${mxMin.toFixed(1)} °C</b></p><p>${noche(nubes(mxNub))}</p><p>🌧️ Probabilidad de lluvia ${mxProb}%</p><p>${vientoMad(MX.hourly,idx)}</p></div>
+ </div><div data-l="izq">
  <h2>Ahora en la zona</h2>
  <div class="c" ${borde(m("temperature_2m"))}><p><b>${m("temperature_2m").toFixed(1)} °C, ${cielo({cloud_cover:m("cloud_cover"),cloud_cover_low:m("cloud_cover_low"),cloud_cover_mid:m("cloud_cover_mid")})}</b></p>
  <p>💧 Humedad ${Math.round(m("relative_humidity_2m"))}%, 🌧️ lluvia ${m("precipitation").toFixed(1)} mm</p>
@@ -198,6 +218,7 @@ function pintar(todo,app){
  <h2>Nubes ahora en cada punto</h2>
  <div class="c" ${borde(MX.current.temperature_2m)}><b>🌸 ${F.n}: ${MX.current.temperature_2m} °C</b><p>${cielo(MX.current)}</p><p>${viento(MX.current.wind_speed_10m,MX.current.wind_direction_10m)}</p><small>Bajas ${MX.current.cloud_cover_low}%, medias ${MX.current.cloud_cover_mid}%, altas ${MX.current.cloud_cover_high}%</small></div>
  ${C.map((c,i)=>`<div class="c" ${borde(c.temperature_2m)}><b>${P[i].n}: ${c.temperature_2m} °C</b><p>${cielo(c)}</p><p>${viento(c.wind_speed_10m,c.wind_direction_10m)}</p><small>Bajas ${c.cloud_cover_low}%, medias ${c.cloud_cover_mid}%, altas ${c.cloud_cover_high}%</small></div>`).join("")}
+ </div><div data-l="der">
  <h2>Madrugada del ${new Date(dia+"T12:00").toLocaleDateString("es-CO",{weekday:"long",day:"numeric",month:"long"})}</h2>
  <div class="c" ${borde(min)}><p><b>${noche(nubes(nub))} (${Math.round(nub)}%)</b></p>
  <p>${lluvia(prob,mm)} (hasta ${prob}%, ${mm.toFixed(1)} mm)</p>
@@ -208,7 +229,8 @@ function pintar(todo,app){
  <h2>Hora por hora (promedio)</h2>
  <div class="c s"><table><tr><th>Hora</th><th>Temp.</th><th>☁️ Nubes</th><th>🌧️ Lluvia</th><th>🌬️ km/h</th></tr>
  ${idx.map(i=>{const v=k=>prom(d.map(z=>z.hourly[k][i]??0));return`<tr><td>${d[0].hourly.time[i].slice(11)}</td><td style="border-left:10px solid ${color(v("temperature_2m"))}">${v("temperature_2m").toFixed(1)} °C</td><td>${noche(nubes(v("cloud_cover"))).split(" ")[0]} ${Math.round(v("cloud_cover"))}%</td><td>${v("precipitation_probability")>=40?"🌦️":""} ${Math.round(v("precipitation_probability"))}%</td><td>${Math.round(v("wind_speed_10m"))}</td></tr>`}).join("")}</table></div>
- <p><small>Datos de <a href="https://open-meteo.com">Open-Meteo</a>. Son estimaciones de modelos, no mediciones de una estación en el sitio.</small></p>`;
+ <p><small>Datos de <a href="https://open-meteo.com">Open-Meteo</a>. Son estimaciones de modelos, no mediciones de una estación en el sitio.</small></p></div>`;
+ acomodar();
 }
 // Gráfica nocturna: minutos desde las 8 p. m. hasta las 6 a. m.
 const hhmm=t=>{const m=(1200+t)%1440;return String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0")};
