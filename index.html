@@ -124,6 +124,18 @@ async function cargarSombra(){
 }
 // Al desactivar y activar un punto vuelve a su sitio original
 const ORIG=P.map(p=>({...p}));
+// Busca el nombre del lugar donde se soltó el punto (OpenStreetMap)
+async function mover(i){
+ const p=P[i],lat=p.lat,lon=p.lon;let lugar="";
+ try{
+  const q=await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=17&accept-language=es&lat=${lat}&lon=${lon}`);
+  const d=await q.json(),a=d.address||{};
+  lugar=a.hamlet||a.village||a.neighbourhood||a.isolated_dwelling||a.farm||a.suburb||a.locality||a.road||a.town||a.municipality||"";
+ }catch(e){}
+ if(p.lat!==lat||p.lon!==lon)return; // ya se movió otra vez o se restauró
+ p.n=(lugar?lugar.replace(/[<>&"]/g,""):"Sin nombre")+" (movido de "+ORIG[i].n+")";
+ cargar();
+}
 function marcar(i,v){
  visible[i]=v;
  const movido=i<3&&(P[i].lat!==ORIG[i].lat||P[i].lon!==ORIG[i].lon);
@@ -145,7 +157,7 @@ function dibujarMapa(C,mx){
  if(verLineas)tri.addTo(mapa);
  P.forEach((p,i)=>visible[i]&&L.marker([p.lat,p.lon],{draggable:true,icon:L.divIcon({className:"",iconSize:[22,22],iconAnchor:[11,11],html:`<div style="width:18px;height:18px;border-radius:50%;border:2px solid #142b3a;background:${color(C[i].temperature_2m)}"></div>`})})
  .on("drag",e=>{const q=e.target.getLatLng();if(tri)tri.setLatLngs(P.map((o,j)=>j===i?q:L.latLng(o.lat,o.lon)).filter((o,j)=>visible[j]))})
- .on("dragend",e=>{const q=e.target.getLatLng();p.lat=+q.lat.toFixed(4);p.lon=+q.lng.toFixed(4);p.n=ORIG[i].n+" (movido)";cargar()}).bindTooltip(`<b>${p.n}</b><br>${C[i].temperature_2m} °C`,{permanent:true,direction:"top",offset:[0,-10]}).addTo(capa));
+ .on("dragend",e=>{const q=e.target.getLatLng();p.lat=+q.lat.toFixed(4);p.lon=+q.lng.toFixed(4);mover(i)}).bindTooltip(`<b>${p.n}</b><br>${C[i].temperature_2m} °C`,{permanent:true,direction:"top",offset:[0,-10]}).addTo(capa));
  if(visible[3])L.marker([F.lat,F.lon],{zIndexOffset:1000,icon:L.divIcon({className:"",iconSize:[36,36],iconAnchor:[18,18],html:`<div style="width:30px;height:30px;border-radius:50%;border:3px solid #d6006e;background:${color(mx.temperature_2m)};font-size:20px;line-height:30px;text-align:center">🌸</div>`})}).bindTooltip(`<b>Maxiflores</b><br>${mx.temperature_2m} °C`,{permanent:true,direction:"right",offset:[18,0]}).addTo(capa);
 }
 const lluvia=(p,mm)=>p>=70||mm>=2?"⛈️ Lluvia muy posible":p>=40?"🌦️ Puede llover":"🌂 Poca probabilidad de lluvia";
