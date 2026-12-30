@@ -96,14 +96,17 @@ const G=[...Array(N*N)].map((_,i)=>[S+Math.floor(i/N)*DLat,O+(i%N)*DLon]);
 let grid,sombra,variable="temperature_2m";
 const tinte={
  temperature_2m:[v=>color(v),"Color según la temperatura actual (ver escala abajo)"],
- cloud_cover:[v=>`rgba(90,100,115,${v/100})`,"Más gris = más nubes"],
+ cloud_cover:[v=>`rgba(60,80,105,${v/130})`,"Más gris = más nubes"],
  precipitation:[v=>`rgba(30,70,210,${Math.min(1,v/5)})`,"Más azul = más lluvia; sin color = sin lluvia"],
  wind_speed_10m:[v=>`rgba(130,40,170,${Math.min(1,v/30)})`,"Más morado = más viento"]};
 function sombrear(k){
  variable=k;
  if(sombra){sombra.remove();sombra=null}
  document.getElementById("leyenda").textContent=k?tinte[k][1]:"";
+ animar(k&&k!=="temperature_2m"&&grid?k:"");
  if(!k||!grid||!mapa)return;
+ const vals=grid.map(z=>z.current[k]),u={temperature_2m:" °C",cloud_cover:"%",precipitation:" mm",wind_speed_10m:" km/h"}[k];
+ document.getElementById("leyenda").textContent+=`. Ahora en el mapa: de ${Math.min(...vals)} a ${Math.max(...vals)}${u}`;
  const a=document.createElement("canvas");a.width=a.height=N;
  const x=a.getContext("2d");
  grid.forEach((z,i)=>{x.fillStyle=tinte[k][0](z.current[k]);x.fillRect(i%N,N-1-Math.floor(i/N),1,1)});
@@ -111,9 +114,48 @@ function sombrear(k){
  b.getContext("2d").drawImage(a,0,0,280,280);
  sombra=L.imageOverlay(b.toDataURL(),[[S-DLat/2,O-DLon/2],[S+0.6+DLat/2,O+1.4+DLon/2]],{opacity:.3}).addTo(mapa);
 }
+// Animación ilustrativa de nubes, lluvia y viento sobre el mapa
+let lienzo,cuadro;
+function animar(k){
+ cancelAnimationFrame(cuadro);
+ if(lienzo){lienzo.remove();lienzo=null}
+ if(!k||!mapa)return;
+ const caja=mapa.getContainer(),W=caja.clientWidth,H=caja.clientHeight;
+ lienzo=document.createElement("canvas");lienzo.width=W;lienzo.height=H;
+ lienzo.style.cssText="position:absolute;left:0;top:0;z-index:450;pointer-events:none";
+ caja.appendChild(lienzo);
+ const x=lienzo.getContext("2d"),lim=v=>Math.max(0,Math.min(N-1,Math.round(v)));
+ const dato=(px,py)=>{const q=mapa.containerPointToLatLng([px,py]);return grid[lim((q.lat-S)/DLat)*N+lim((q.lng-O)/DLon)].current};
+ const n=k==="cloud_cover"?70:k==="precipitation"?350:180;
+ const P_=[...Array(n)].map(()=>({x:Math.random()*W,y:Math.random()*H,z:Math.random()}));
+ (function paso(){
+  x.clearRect(0,0,W,H);
+  for(const q of P_){
+   const d=dato(q.x,q.y),a=(d.wind_direction_10m+180)*Math.PI/180,dx=Math.sin(a),dy=-Math.cos(a),v=d.wind_speed_10m;
+   if(k==="wind_speed_10m"){
+    const m=.4+v/8;
+    x.strokeStyle="rgba(110,20,150,.75)";x.lineWidth=1.6;x.beginPath();x.moveTo(q.x,q.y);x.lineTo(q.x-dx*(6+v),q.y-dy*(6+v));x.stroke();
+    q.x+=dx*m;q.y+=dy*m;
+   }else if(k==="cloud_cover"){
+    // Cuantas más nubes en la zona, más manchas se ven
+    if(q.z*100<d.cloud_cover)for(const[ox,oy,rr]of[[0,0,22],[20,6,17],[-20,7,15],[5,-11,16]]){
+     const g=x.createRadialGradient(q.x+ox,q.y+oy,2,q.x+ox,q.y+oy,rr);
+     g.addColorStop(0,"rgba(255,255,255,.7)");g.addColorStop(1,"rgba(255,255,255,0)");
+     x.fillStyle=g;x.beginPath();x.arc(q.x+ox,q.y+oy,rr,0,7);x.fill();
+    }
+    q.x+=dx*(.15+v/60);q.y+=dy*(.15+v/60);
+   }else{
+    if(d.precipitation>0&&q.z<.2+d.precipitation/3){x.strokeStyle="rgba(20,70,220,.85)";x.lineWidth=1.5;x.beginPath();x.moveTo(q.x,q.y);x.lineTo(q.x-2,q.y+9);x.stroke()}
+    q.y+=5;q.x-=1;
+   }
+   q.x=(q.x+W)%W;q.y=(q.y+H)%H;
+  }
+  cuadro=requestAnimationFrame(paso);
+ })();
+}
 async function cargarSombra(){
  try{
-  const q=await fetch("https://api.open-meteo.com/v1/forecast?latitude="+G.map(p=>p[0].toFixed(4))+"&longitude="+G.map(p=>p[1].toFixed(4))+"&current=temperature_2m,cloud_cover,precipitation,wind_speed_10m");
+  const q=await fetch("https://api.open-meteo.com/v1/forecast?latitude="+G.map(p=>p[0].toFixed(4))+"&longitude="+G.map(p=>p[1].toFixed(4))+"&current=temperature_2m,cloud_cover,precipitation,wind_speed_10m,wind_direction_10m");
   if(!q.ok)throw 0;
   grid=await q.json();sombrear(variable);
  }catch(e){grid=null;sombrear(variable);document.getElementById("leyenda").textContent="No se pudo cargar el sombreado. Toca Actualizar."}
